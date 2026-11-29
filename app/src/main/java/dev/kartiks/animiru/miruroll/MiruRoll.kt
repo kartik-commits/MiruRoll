@@ -755,18 +755,6 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
     private val lastPlayheadSyncPos = ConcurrentHashMap<String, Long>()
     private val lastMarkedWatched = ConcurrentHashMap<String, Long>()
 
-    private fun getCandidateEpisodeIds(epData: MiruEpisodeData): List<String> {
-        val candidates = mutableListOf<String>()
-        if (epData.episodeId.isNotBlank()) candidates.add(epData.episodeId)
-        epData.versionGuid?.let { if (it.isNotBlank()) candidates.add(it) }
-        epData.mediaGuid?.removeSuffix("V")?.let { if (it.isNotBlank()) candidates.add(it) }
-        epData.availableVersions.forEach { v ->
-            if (v.guid.isNotBlank()) candidates.add(v.guid)
-            v.mediaGuid.removeSuffix("V").let { if (it.isNotBlank()) candidates.add(it) }
-        }
-        return candidates.distinct()
-    }
-
     private fun fetchBestPlayhead(episodeUrl: String): CrPlayhead? {
         if (!preferences.getBoolean("cr_pref_sync_history", true)) return null
         if (!auth.isUserLoggedIn()) return null
@@ -802,8 +790,12 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             json.decodeFromString<MiruEpisodeData>(episodeUrl)
         }.getOrNull() ?: return
 
-        val epId = epData.episodeId
         val candidateIds = getCandidateEpisodeIds(epData)
+        val epId = resolvePlayheadSyncId(
+            epData = epData,
+            activeContentId = playbackSessionManager.currentSessionSnapshot()?.contentId,
+            candidateIds = candidateIds,
+        )
         val now = System.currentTimeMillis()
 
         if (onComplete) {
@@ -1180,6 +1172,29 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             } else {
                 "Audio: $primary"
             }
+        }
+
+        internal fun getCandidateEpisodeIds(epData: MiruEpisodeData): List<String> {
+            val candidates = mutableListOf<String>()
+            if (epData.episodeId.isNotBlank()) candidates.add(epData.episodeId)
+            epData.versionGuid?.let { if (it.isNotBlank()) candidates.add(it) }
+            epData.mediaGuid?.removeSuffix("V")?.let { if (it.isNotBlank()) candidates.add(it) }
+            epData.availableVersions.forEach { v ->
+                if (v.guid.isNotBlank()) candidates.add(v.guid)
+                v.mediaGuid.removeSuffix("V").let { if (it.isNotBlank()) candidates.add(it) }
+            }
+            return candidates.distinct()
+        }
+
+        internal fun resolvePlayheadSyncId(
+            epData: MiruEpisodeData,
+            activeContentId: String? = null,
+            candidateIds: List<String> = getCandidateEpisodeIds(epData),
+        ): String {
+            val active = activeContentId?.takeIf { it.isNotBlank() && it in candidateIds }
+            return active
+                ?: epData.versionGuid?.takeIf { it.isNotBlank() }
+                ?: epData.episodeId
         }
     }
 }

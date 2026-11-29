@@ -81,4 +81,25 @@ class MiruRollUtilsTest {
         assertEquals("Audio: ja-JP", MiruRoll.formatAudioSummary(versions.take(1), "ja-JP"))
         assertEquals("Audio: ja-JP", MiruRoll.formatAudioSummary(emptyList(), "ja-JP"))
     }
+
+    @Test
+    fun `resolvePlayheadSyncId prefers matching active stream then versionGuid then episodeId`() {
+        val versions = listOf(
+            EpisodeVersion(audio_locale = "ja-JP", guid = "G_JP", mediaGuid = "M_JPV", original = true),
+            EpisodeVersion(audio_locale = "en-US", guid = "G_EN", mediaGuid = "M_ENV", original = false),
+        )
+        val epWithDub = MiruEpisodeData(
+            episodeId = "G_EN",
+            audioLocale = "ja-JP",
+            versionGuid = "G_JP",
+            availableVersions = versions,
+        )
+
+        assertEquals("G_EN", MiruRoll.resolvePlayheadSyncId(epWithDub, activeContentId = "G_EN"))
+        assertEquals("G_JP", MiruRoll.resolvePlayheadSyncId(epWithDub, activeContentId = "G_OTHER_EP"))
+        assertEquals("G_JP", MiruRoll.resolvePlayheadSyncId(epWithDub, activeContentId = null))
+
+        val epWithoutVersion = epWithDub.copy(versionGuid = null)
+        assertEquals("G_EN", MiruRoll.resolvePlayheadSyncId(epWithoutVersion, activeContentId = null))
+    }
 }
