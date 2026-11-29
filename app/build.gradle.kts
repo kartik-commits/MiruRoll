@@ -12,8 +12,8 @@ android {
         applicationId = "dev.kartiks.animiru.miruroll"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "18.0.1"
+        versionCode = 2
+        versionName = "18.1.0"
     }
 
     signingConfigs {
