@@ -94,7 +94,19 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
     private fun applyBrowseItemDetails(target: SAnime, info: BrowseItem) {
         val isMovie = info.type == "movie_listing"
         target.title = info.title
-        target.description = info.description
+        val descriptors = (
+            info.contentDescriptors.ifEmpty {
+                if (isMovie) info.movieListingMetadata?.contentDescriptors.orEmpty() else info.seriesMetadata?.contentDescriptors.orEmpty()
+            }
+            ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        target.description = buildString {
+            append(info.description.trimEnd())
+            if (descriptors.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append("Content Advisories: ")
+                append(descriptors.joinToString(", "))
+            }
+        }
         target.thumbnail_url = info.images?.posterTall?.firstOrNull()?.lastOrNull()?.source
         info.contentProvider?.trim()?.takeIf { it.isNotEmpty() }?.let { target.author = it }
         val categories = if (isMovie) info.movieListingMetadata?.categories else info.seriesMetadata?.categories
@@ -106,10 +118,20 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             else -> SAnime.UNKNOWN
         }
         val releaseYear = info.seriesLaunchYear ?: info.seriesMetadata?.seriesLaunchYear
-        if (releaseYear != null && releaseYear > 0) {
+        val maturityRating = (
+            info.maturityRatings.ifEmpty {
+                if (isMovie) info.movieListingMetadata?.maturityRatings.orEmpty() else info.seriesMetadata?.maturity_ratings.orEmpty()
+            }
+            ).firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        if ((releaseYear != null && releaseYear > 0) || maturityRating != null) {
             target.memo = buildJsonObject {
                 target.memo.forEach { (k, v) -> put(k, v) }
-                put("release_year", JsonPrimitive(releaseYear))
+                if (releaseYear != null && releaseYear > 0) {
+                    put("release_year", JsonPrimitive(releaseYear))
+                }
+                if (maturityRating != null) {
+                    put("maturity_rating", JsonPrimitive(maturityRating))
+                }
             }
         }
     }

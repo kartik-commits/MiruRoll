@@ -85,6 +85,10 @@ data class BrowseItem(
     val isSimulcast: Boolean? = null,
     @SerialName("series_launch_year")
     val seriesLaunchYear: Int? = null,
+    @SerialName("maturity_ratings")
+    val maturityRatings: List<String> = emptyList(),
+    @SerialName("content_descriptors")
+    val contentDescriptors: List<String> = emptyList(),
     @SerialName("series_metadata")
     val seriesMetadata: SeriesMetadata? = null,
     @SerialName("movie_listing_metadata")
@@ -122,6 +126,8 @@ data class SeriesMetadata(
     @SerialName("tenant_categories")
     val categories: List<String> = emptyList(),
     val maturity_ratings: List<String> = emptyList(),
+    @SerialName("content_descriptors")
+    val contentDescriptors: List<String> = emptyList(),
 )
 
 @Serializable
@@ -136,6 +142,10 @@ data class MovieListingMetadata(
     val subtitleLocales: List<String> = emptyList(),
     @SerialName("tenant_categories")
     val categories: List<String> = emptyList(),
+    @SerialName("maturity_ratings")
+    val maturityRatings: List<String> = emptyList(),
+    @SerialName("content_descriptors")
+    val contentDescriptors: List<String> = emptyList(),
 )
 
 @Serializable
