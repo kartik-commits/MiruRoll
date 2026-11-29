@@ -96,11 +96,13 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         target.title = info.title
         target.description = info.description
         target.thumbnail_url = info.images?.posterTall?.firstOrNull()?.lastOrNull()?.source
+        info.contentProvider?.trim()?.takeIf { it.isNotEmpty() }?.let { target.author = it }
         val categories = if (isMovie) info.movieListingMetadata?.categories else info.seriesMetadata?.categories
         formatGenres(categories.orEmpty())?.let { target.genre = it }
+        val isSimulcast = info.seriesMetadata?.isSimulcast ?: info.isSimulcast ?: false
         target.status = when {
             isMovie -> SAnime.COMPLETED
-            info.seriesMetadata?.isSimulcast == true -> SAnime.ONGOING
+            isSimulcast -> SAnime.ONGOING
             else -> SAnime.UNKNOWN
         }
     }

@@ -79,6 +79,10 @@ data class BrowseItem(
     val title: String = "",
     val description: String = "",
     val images: BrowseImages? = null,
+    @SerialName("content_provider")
+    val contentProvider: String? = null,
+    @SerialName("is_simulcast")
+    val isSimulcast: Boolean? = null,
     @SerialName("series_metadata")
     val seriesMetadata: SeriesMetadata? = null,
     @SerialName("movie_listing_metadata")
