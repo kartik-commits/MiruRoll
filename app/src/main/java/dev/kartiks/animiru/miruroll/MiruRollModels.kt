@@ -83,6 +83,8 @@ data class BrowseItem(
     val contentProvider: String? = null,
     @SerialName("is_simulcast")
     val isSimulcast: Boolean? = null,
+    @SerialName("series_launch_year")
+    val seriesLaunchYear: Int? = null,
     @SerialName("series_metadata")
     val seriesMetadata: SeriesMetadata? = null,
     @SerialName("movie_listing_metadata")
@@ -111,6 +113,8 @@ data class SeriesMetadata(
     val episodeCount: Int = 0,
     @SerialName("is_simulcast")
     val isSimulcast: Boolean = false,
+    @SerialName("series_launch_year")
+    val seriesLaunchYear: Int? = null,
     @SerialName("audio_locales")
     val audioLocales: List<String> = emptyList(),
     @SerialName("subtitle_locales")

@@ -105,6 +105,13 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             isSimulcast -> SAnime.ONGOING
             else -> SAnime.UNKNOWN
         }
+        val releaseYear = info.seriesLaunchYear ?: info.seriesMetadata?.seriesLaunchYear
+        if (releaseYear != null && releaseYear > 0) {
+            target.memo = buildJsonObject {
+                target.memo.forEach { (k, v) -> put(k, v) }
+                put("release_year", JsonPrimitive(releaseYear))
+            }
+        }
     }
 
     private fun BrowseItem.toSAnime(): SAnime = SAnime.create().apply {
