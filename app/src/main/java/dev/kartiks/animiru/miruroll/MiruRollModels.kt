@@ -99,6 +99,43 @@ data class BrowseItem(
 data class BrowseImages(
     @SerialName("poster_tall")
     val posterTall: List<List<ImageSource>>? = null,
+    val thumbnail: List<List<ImageSource>>? = null,
+)
+
+@Serializable
+data class WatchlistResponse(
+    val total: Int = 0,
+    val data: List<WatchlistEntry> = emptyList(),
+)
+
+@Serializable
+data class WatchlistEntry(
+    val panel: WatchlistPanel? = null,
+)
+
+@Serializable
+data class WatchlistPanel(
+    val id: String = "",
+    val type: String = "series",
+    val title: String = "",
+    val description: String = "",
+    val images: BrowseImages? = null,
+    @SerialName("maturity_ratings")
+    val maturityRatings: List<String> = emptyList(),
+    @SerialName("series_metadata")
+    val seriesMetadata: SeriesMetadata? = null,
+    @SerialName("movie_listing_metadata")
+    val movieListingMetadata: MovieListingMetadata? = null,
+    @SerialName("episode_metadata")
+    val episodeMetadata: WatchlistEpisodeMetadata? = null,
+)
+
+@Serializable
+data class WatchlistEpisodeMetadata(
+    @SerialName("series_id")
+    val seriesId: String = "",
+    @SerialName("series_title")
+    val seriesTitle: String = "",
 )
 
 @Serializable

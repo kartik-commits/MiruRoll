@@ -170,32 +170,100 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             GET("$baseUrl/content/v2/discover/search?q=$encodedQuery&start=$start&n=$PAGE_SIZE&locale=en-US")
         } else {
             val params = MiruRollFilters.getFilterParams(filters)
-            GET("$baseUrl/content/v2/discover/browse?start=$start&n=$PAGE_SIZE&sort_by=${params.sort}${params.media}${params.category}&locale=en-US")
+            if (params.watchlistOnly) {
+                val accountId = auth.getAccountId()
+                    ?: throw IllegalStateException("Sign in to Crunchyroll in MiruRoll settings to view your Watchlist")
+                GET("$baseUrl/content/v2/discover/$accountId/watchlist?start=$start&n=$PAGE_SIZE&locale=en-US")
+            } else {
+                GET("$baseUrl/content/v2/discover/browse?start=$start&n=$PAGE_SIZE&sort_by=${params.sort}${params.media}${params.category}&locale=en-US")
+            }
         }
     }
 
     override fun searchAnimeParse(response: Response): AnimesPage {
         val body = response.body.string()
-        return if (response.request.url.encodedPath.contains("search")) {
-            val parsed = json.decodeFromString<SearchResponse>(body)
-            val topSection = parsed.data.firstOrNull { it.type == "top_results" }
-            val seriesSection = parsed.data.firstOrNull { it.type == "series" }
-            val movieSection = parsed.data.firstOrNull { it.type == "movie_listing" }
-            val prioritizedItems = buildList {
-                topSection?.items?.filter { it.type == "series" || it.type == "movie_listing" }?.let(::addAll)
-                seriesSection?.items?.let(::addAll)
-                movieSection?.items?.let(::addAll)
+        val path = response.request.url.encodedPath
+        return when {
+            path.endsWith("/watchlist") -> {
+                val parsed = json.decodeFromString<WatchlistResponse>(body)
+                val episodeSeriesIds = parsed.data
+                    .mapNotNull { it.panel }
+                    .filter { it.type == "episode" && it.images?.posterTall.isNullOrEmpty() }
+                    .mapNotNull { it.episodeMetadata?.seriesId?.takeIf(String::isNotBlank) }
+                    .distinct()
+                val seriesPosters = fetchSeriesPosters(episodeSeriesIds)
+                val animeList = parsed.data.mapNotNull { entry ->
+                    val panel = entry.panel ?: return@mapNotNull null
+                    panel.toWatchlistSAnime(seriesPosters)
+                }.distinctBy { it.url }
+                val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
+                AnimesPage(animeList, start + PAGE_SIZE < parsed.total)
             }
-            val items = prioritizedItems.ifEmpty {
-                parsed.data.flatMap { it.items }.filter { it.type == "series" || it.type == "movie_listing" }
+            path.contains("search") -> {
+                val parsed = json.decodeFromString<SearchResponse>(body)
+                val topSection = parsed.data.firstOrNull { it.type == "top_results" }
+                val seriesSection = parsed.data.firstOrNull { it.type == "series" }
+                val movieSection = parsed.data.firstOrNull { it.type == "movie_listing" }
+                val prioritizedItems = buildList {
+                    topSection?.items?.filter { it.type == "series" || it.type == "movie_listing" }?.let(::addAll)
+                    seriesSection?.items?.let(::addAll)
+                    movieSection?.items?.let(::addAll)
+                }
+                val items = prioritizedItems.ifEmpty {
+                    parsed.data.flatMap { it.items }.filter { it.type == "series" || it.type == "movie_listing" }
+                }
+                val animeList = items.distinctBy { it.id }.map { it.toSAnime() }
+                val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
+                val maxSectionCount = maxOf(seriesSection?.count ?: 0, movieSection?.count ?: 0)
+                AnimesPage(animeList, start + PAGE_SIZE < maxSectionCount)
             }
-            val animeList = items.distinctBy { it.id }.map { it.toSAnime() }
-            val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
-            val maxSectionCount = maxOf(seriesSection?.count ?: 0, movieSection?.count ?: 0)
-            AnimesPage(animeList, start + PAGE_SIZE < maxSectionCount)
-        } else {
-            popularAnimeParse(response)
+            else -> popularAnimeParse(response)
         }
+    }
+
+    private fun fetchSeriesPosters(seriesIds: List<String>): Map<String, String> {
+        if (seriesIds.isEmpty()) return emptyMap()
+        return runCatching {
+            val idsParam = seriesIds.joinToString(",")
+            client.newCall(GET("$baseUrl/content/v2/cms/objects/$idsParam?fields=id,images&locale=en-US"))
+                .execute()
+                .use { resp ->
+                    if (!resp.isSuccessful) return@use emptyMap()
+                    val parsed = json.decodeFromString<BrowseResponse>(resp.body.string())
+                    parsed.data.mapNotNull { item ->
+                        val poster = item.images?.posterTall?.firstOrNull()?.lastOrNull()?.source
+                            ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        item.id to poster
+                    }.toMap()
+                }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun WatchlistPanel.toWatchlistSAnime(seriesPosters: Map<String, String>): SAnime? {
+        if (type == "episode") {
+            val seriesId = episodeMetadata?.seriesId?.takeIf { it.isNotBlank() } ?: return null
+            val seriesTitle = episodeMetadata.seriesTitle.takeIf { it.isNotBlank() } ?: title
+            return SAnime.create().apply {
+                url = "/series/$seriesId"
+                title = seriesTitle
+                thumbnail_url = seriesPosters[seriesId]
+                    ?: images?.posterTall?.firstOrNull()?.lastOrNull()?.source
+                    ?: images?.thumbnail?.firstOrNull()?.lastOrNull()?.source
+                fetch_type = FetchType.Seasons
+                initialized = false
+            }
+        }
+        if (id.isBlank()) return null
+        return BrowseItem(
+            id = id,
+            type = type,
+            title = title,
+            description = description,
+            images = images,
+            maturityRatings = maturityRatings,
+            seriesMetadata = seriesMetadata,
+            movieListingMetadata = movieListingMetadata,
+        ).toSAnime()
     }
 
     override fun getFilterList(): AnimeFilterList = MiruRollFilters.FILTER_LIST

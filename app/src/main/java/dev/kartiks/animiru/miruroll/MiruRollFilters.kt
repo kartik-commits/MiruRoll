@@ -18,8 +18,10 @@ object MiruRollFilters {
     class SortFilter : SelectFilter("Sort By", SORT_OPTIONS)
     class MediaFilter : SelectFilter("Media Type", MEDIA_OPTIONS)
     class CategoryFilter : SelectFilter("Category", CATEGORY_OPTIONS)
+    class WatchlistFilter : AnimeFilter.CheckBox("Watchlist")
 
     val FILTER_LIST get() = AnimeFilterList(
+        WatchlistFilter(),
         SortFilter(),
         MediaFilter(),
         CategoryFilter(),
@@ -56,22 +58,25 @@ object MiruRollFilters {
         val sort: String = "popularity",
         val media: String = "",
         val category: String = "",
+        val watchlistOnly: Boolean = false,
     )
 
     fun getFilterParams(filters: AnimeFilterList): FilterParams {
         var sort = "popularity"
         var media = ""
         var category = ""
+        var watchlistOnly = false
 
         filters.forEach { filter ->
             when (filter) {
                 is SortFilter -> sort = filter.selectedValue
                 is MediaFilter -> media = filter.selectedValue
                 is CategoryFilter -> category = filter.selectedValue
+                is WatchlistFilter -> watchlistOnly = filter.state
                 else -> {}
             }
         }
 
-        return FilterParams(sort, media, category)
+        return FilterParams(sort, media, category, watchlistOnly)
     }
 }
