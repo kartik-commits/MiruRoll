@@ -118,12 +118,9 @@ internal class MiruRollPlaybackSessionManager(
         if (positionSeconds >= 0L) {
             session.playheadSeconds = positionSeconds
         }
-        if (onComplete) {
-            onPlaybackStopped()
-            return
-        }
-        // Only auto-resume from fallback idle if Animiru hasn't driven explicit pause/resume hooks.
-        if (session.isPaused && !session.hasExplicitLifecycle) {
+        // Keep session active past the 85% watched threshold so credits/preview/rewinds keep tracking;
+        // PlayerViewModel tears down the session on actual playback end, exit, or episode switch.
+        if (!onComplete && session.isPaused && !session.hasExplicitLifecycle) {
             onPlaybackResumed(positionSeconds)
         }
     }

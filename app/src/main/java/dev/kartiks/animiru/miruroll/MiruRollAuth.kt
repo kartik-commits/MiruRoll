@@ -172,21 +172,15 @@ class MiruRollAuth(
         val userPass = preferences.getString(PREF_PASSWORD, null)
         val deviceId = getOrCreateDeviceId()
 
-        val lastWebViewRt = preferences.getString(KEY_LAST_WEBVIEW_RT, null)
-        val hasNewWebViewSession = !webViewRefreshToken.isNullOrBlank() && webViewRefreshToken != lastWebViewRt
-
         val attempts = buildList<Pair<String, () -> TokenResponse>> {
-            if (hasNewWebViewSession && !webViewRefreshToken.isNullOrBlank()) {
+            if (!webViewRefreshToken.isNullOrBlank()) {
                 add("WebView etp_rt cookie" to { requestWebCookieToken(webViewRefreshToken, deviceId) })
             }
             if (!customRefreshToken.isNullOrBlank()) {
                 add("custom refresh token" to { requestRefreshToken(customRefreshToken, deviceId) })
             }
-            if (!storedRefreshToken.isNullOrBlank() && (!isCachedGuest || !hasNewWebViewSession)) {
+            if (!storedRefreshToken.isNullOrBlank() && (!isCachedGuest || webViewRefreshToken.isNullOrBlank())) {
                 add("stored refresh token" to { requestRefreshToken(storedRefreshToken, deviceId) })
-            }
-            if (!hasNewWebViewSession && !webViewRefreshToken.isNullOrBlank()) {
-                add("WebView etp_rt cookie" to { requestWebCookieToken(webViewRefreshToken, deviceId) })
             }
             if (!userEmail.isNullOrBlank() && !userPass.isNullOrBlank()) {
                 add("user credentials" to { requestPasswordSignIn(userEmail, userPass, deviceId) })
@@ -195,6 +189,7 @@ class MiruRollAuth(
 
         var finalResponse: TokenResponse? = null
         var isGuest = false
+        var storedRefreshRejected = false
         for ((label, attempt) in attempts) {
             Log.d(TAG, "Authenticating using $label")
             val result = runCatching { attempt() }
@@ -202,7 +197,15 @@ class MiruRollAuth(
                 finalResponse = result.getOrThrow()
                 break
             }
-            Log.w(TAG, "$label authentication failed, trying next available method", result.exceptionOrNull())
+            val err = result.exceptionOrNull()
+            // Avoid stacking multiple 20s timeouts under @Synchronized when the auth host is unreachable.
+            if (err is java.io.IOException) {
+                throw err
+            }
+            if (label == "stored refresh token" && err.isInvalidRefreshGrant()) {
+                storedRefreshRejected = true
+            }
+            Log.w(TAG, "$label authentication failed, trying next available method", err)
         }
 
         if (finalResponse == null) {
@@ -228,6 +231,9 @@ class MiruRollAuth(
         }
         if (!finalResponse.refresh_token.isNullOrBlank()) {
             editor.putString(KEY_REFRESH_TOKEN, finalResponse.refresh_token)
+        } else if (storedRefreshRejected && !isGuest) {
+            // Drop permanently rejected stored refresh token so future refreshes go straight to etp_rt/credentials.
+            editor.remove(KEY_REFRESH_TOKEN)
         }
         val tokenAccountId = finalResponse.account_id
             ?: parseJwtClaim(finalResponse.access_token, "account_id")
@@ -290,7 +296,10 @@ class MiruRollAuth(
         return executeTokenRequest(request, "Crunchyroll Web Auth Error")
     }
 
-    private fun requestRefreshToken(refreshToken: String, deviceId: String): TokenResponse {
+    private fun requestRefreshToken(
+        refreshToken: String,
+        deviceId: String,
+    ): TokenResponse {
         val formBody = FormBody.Builder()
             .add("grant_type", "refresh_token")
             .add("refresh_token", refreshToken)
@@ -315,6 +324,11 @@ class MiruRollAuth(
                 throw firstErr
             }
         }
+    }
+
+    private fun Throwable?.isInvalidRefreshGrant(): Boolean {
+        val msg = this?.message ?: return false
+        return msg.contains("HTTP 400") && (msg.contains("invalid_grant") || msg.contains("invalid_client"))
     }
 
     private fun requestPasswordSignIn(email: String, pass: String, deviceId: String): TokenResponse {
@@ -342,18 +356,20 @@ class MiruRollAuth(
         return executeAndroidAuthRequest(formBody)
     }
 
-    private fun buildTokenFormRequest(formBody: FormBody, authHeader: String): Request =
-        Request.Builder()
+    private fun buildTokenFormRequest(formBody: FormBody, authHeader: String): Request {
+        val userAgent = if (authHeader == WEB_BASIC_AUTH_HEADER) WEB_USER_AGENT else USER_AGENT
+        return Request.Builder()
             .url("https://beta-api.crunchyroll.com/auth/v1/token")
             .headers(
                 Headers.headersOf(
-                    "User-Agent", USER_AGENT,
+                    "User-Agent", userAgent,
                     "Authorization", authHeader,
                     "Content-Type", "application/x-www-form-urlencoded",
                 ),
             )
             .post(formBody)
             .build()
+    }
 
     private fun executeAndroidAuthRequest(formBody: FormBody): TokenResponse =
         executeTokenRequest(

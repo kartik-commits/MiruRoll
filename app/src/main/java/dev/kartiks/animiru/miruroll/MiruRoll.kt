@@ -814,8 +814,9 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
 
         val cleanTitle = video.videoTitle.replace(Regex("""\[.*?\]"""), "").trim().ifBlank { "Auto (Adaptive)" }
         val titleWithDub = "$cleanTitle [$activeAudioDub]"
+        val originalGuid = versionsList.firstOrNull { it.original }?.guid
         val timestamps = withContext(Dispatchers.IO) {
-            fetchSkipTimestamps(resolvedTargetId, epData.episodeId)
+            fetchSkipTimestamps(resolvedTargetId, epData.episodeId, epData.versionGuid, originalGuid)
         }
 
         return video.copy(
@@ -831,8 +832,13 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         )
     }
 
-    private fun fetchSkipTimestamps(resolvedTargetId: String, fallbackEpisodeId: String): List<TimeStamp> {
-        val candidateIds = listOf(resolvedTargetId, fallbackEpisodeId)
+    private fun fetchSkipTimestamps(
+        resolvedTargetId: String,
+        fallbackEpisodeId: String,
+        versionGuid: String? = null,
+        originalGuid: String? = null,
+    ): List<TimeStamp> {
+        val candidateIds = listOfNotNull(resolvedTargetId, fallbackEpisodeId, versionGuid, originalGuid)
             .filter { it.isNotBlank() }
             .distinct()
         for (contentId in candidateIds) {

@@ -143,7 +143,7 @@ class MiruRollPlaybackSessionTest {
     }
 
     @Test
-    fun `noteProgress forwards updated playhead and onComplete deletes session`() = runBlocking {
+    fun `noteProgress forwards updated playhead and keeps session alive on onComplete until stopped`() = runBlocking {
         val calls = Collections.synchronizedList(mutableListOf<RecordedCall>())
         val invalidated = Collections.synchronizedList(mutableListOf<String>())
         val manager = newManager(
@@ -165,6 +165,11 @@ class MiruRollPlaybackSessionTest {
         waitUntil { calls.any { it.url.endsWith("/keepAlive?playhead=145") } }
 
         manager.noteProgress(positionSeconds = 1320L, onComplete = true)
+        waitUntil { calls.any { it.url.endsWith("/keepAlive?playhead=1320") } }
+        assertTrue(calls.none { it.method == "DELETE" })
+        assertNotNull(manager.currentSessionSnapshot())
+
+        manager.onPlaybackStopped()
         manager.awaitPendingForTesting()
         waitUntil { calls.any { it.method == "DELETE" && it.url.endsWith("/EP2/tok2") } }
 
