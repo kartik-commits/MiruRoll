@@ -2,6 +2,10 @@
 
 All notable changes to MiruRoll will be documented in this file.
 
+## [v18.0.2] - 2026-11-30
+### Fixed
+- Align `versionName` (`18.0.2`, `versionCode = 3`) with `extensionLib = 18` so legacy `index.min.json` extension repos clear the Update prompt after installing
+
 ## [v18.1.0] - 2026-11-29
 ### Added
 - Add Crunchyroll Watchlist filter with batch series poster resolution via `/content/v2/cms/objects`
