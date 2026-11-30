@@ -418,3 +418,18 @@ data class CrWatchHistoryEpisodeMetadata(
     val durationMs: Long = 0L,
 )
 
+@Serializable
+data class SkipEventsResponse(
+    val intro: SkipEventItem? = null,
+    val credits: SkipEventItem? = null,
+    val recap: SkipEventItem? = null,
+    val preview: SkipEventItem? = null,
+)
+
+@Serializable
+data class SkipEventItem(
+    val start: Double = 0.0,
+    val end: Double = 0.0,
+    val type: String = "",
+)
+

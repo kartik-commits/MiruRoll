@@ -13,12 +13,14 @@ import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimeRelation
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
+import eu.kanade.tachiyomi.animesource.model.ChapterType
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SAnimeEpisodeUpdate
 import eu.kanade.tachiyomi.animesource.model.SAnimeSeasonUpdate
 import eu.kanade.tachiyomi.animesource.model.SEpisode
+import eu.kanade.tachiyomi.animesource.model.TimeStamp
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.model.VideoDrm
@@ -83,6 +85,10 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         super.client.newBuilder()
             .addInterceptor(auth)
             .build()
+    }
+
+    private val skipEventsClient by lazy {
+        super.client
     }
 
     // ============================== Popular / Discover ==============================
@@ -808,6 +814,9 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
 
         val cleanTitle = video.videoTitle.replace(Regex("""\[.*?\]"""), "").trim().ifBlank { "Auto (Adaptive)" }
         val titleWithDub = "$cleanTitle [$activeAudioDub]"
+        val timestamps = withContext(Dispatchers.IO) {
+            fetchSkipTimestamps(resolvedTargetId, epData.episodeId)
+        }
 
         return video.copy(
             videoUrl = dashUrl,
@@ -818,6 +827,46 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             headers = mediaHeaders,
             subtitleTracks = subtitleTracks,
             audioTracks = audioTracks,
+            timestamps = timestamps,
+        )
+    }
+
+    private fun fetchSkipTimestamps(resolvedTargetId: String, fallbackEpisodeId: String): List<TimeStamp> {
+        val candidateIds = listOf(resolvedTargetId, fallbackEpisodeId)
+            .filter { it.isNotBlank() }
+            .distinct()
+        for (contentId in candidateIds) {
+            val stamps = runCatching {
+                skipEventsClient.newCall(
+                    GET("https://static.crunchyroll.com/skip-events/production/$contentId.json"),
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val parsed = json.decodeFromString<SkipEventsResponse>(resp.body.string())
+                    mapSkipEvents(parsed)
+                }
+            }.getOrDefault(emptyList())
+            if (stamps.isNotEmpty()) return stamps
+        }
+        return emptyList()
+    }
+
+    private fun mapSkipEvents(events: SkipEventsResponse): List<TimeStamp> {
+        val entries = listOfNotNull(
+            events.recap?.toTimeStamp("Recap", ChapterType.Recap),
+            events.intro?.toTimeStamp("Opening", ChapterType.Opening),
+            events.credits?.toTimeStamp("Ending", ChapterType.Ending),
+            events.preview?.toTimeStamp("Preview", ChapterType.Other),
+        )
+        return entries.sortedBy { it.start }
+    }
+
+    private fun SkipEventItem.toTimeStamp(defaultName: String, chapterType: ChapterType): TimeStamp? {
+        if (start < 0.0 || end <= start) return null
+        return TimeStamp(
+            start = start,
+            end = end,
+            name = defaultName,
+            type = chapterType,
         )
     }
 
