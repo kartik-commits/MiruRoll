@@ -66,6 +66,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         ignoreUnknownKeys = true
         isLenient = true
         explicitNulls = false
+        coerceInputValues = true
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())

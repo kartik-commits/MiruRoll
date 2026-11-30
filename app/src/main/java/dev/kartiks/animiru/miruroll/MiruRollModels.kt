@@ -262,7 +262,7 @@ data class EpisodeItem(
     val description: String = "",
     val episode: String = "1",
     @SerialName("episode_number")
-    val episodeNumber: Float = 1f,
+    val episodeNumber: Float = 0f,
     @SerialName("sequence_number")
     val sequenceNumber: Float = 1f,
     val duration_ms: Long = 0L,
