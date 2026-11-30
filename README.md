@@ -20,24 +20,29 @@ By providing a legal, authenticated client for open-source media aggregators, Mi
 
 ## Features
 
-- **Direct Crunchyroll streams**: Play original, full-quality video streams directly from Crunchyroll servers.
-- **Unified series**: All seasons, OVAs and movies grouped under one show instead of cluttering search with duplicate dub entries.
-- **In-player audio switching**: Swap between Japanese audio and your preferred dubs (English, Hindi, etc.) on the fly without reloading.
-- **Two-way watch history**: Start on your TV or browser and pick up where you left off in Animiru and vice versa. Marking episodes watched or unwatched stays in sync.
-- **Profile switching & PIN support**: Switch between family/personal profiles, with support for 4-digit PIN-protected profiles.
-- **Flexible sign-in**: In-app browser login with CAPTCHA and 2FA support, plus standard email/password or guest browsing.
-- **Custom subtitles**: Full control over subtitle fonts, sizing, colors and positioning.
-- **Tracker integration**: Automatic progress syncing with AniList, MyAnimeList, Kitsu and others.
+- **Direct Crunchyroll streams**: Play original, hardware-accelerated Widevine DRM streams directly from Crunchyroll servers.
+- **Unified series & movies**: All seasons, OVAs and `movie_listing` entries grouped cleanly instead of cluttering search with duplicate dub listings.
+- **In-player audio dub switching**: Swap between original Japanese audio and localized dubs (English, Hindi, Tamil, Telugu, etc.) on the fly without reloading the episode list.
+- **Official skip intro / ending / recap**: Fetches Crunchyroll skip-event timestamps (`intro`, `credits`, `recap`, `preview`) for Media3 chapters and one-tap skip actions, with dub fallback to the original episode ID.
+- **Two-way watch history & session sync**: Resume playheads across devices, keep watched episodes in sync and coordinate Crunchyroll playback token heartbeats (active, keepAlive, pause/resume, stop).
+- **Watchlist & discover filters**: Browse your Crunchyroll Watchlist alongside Sort (`Popularity`, `Newly Added`, `Alphabetical`), Media Type (`Series`, `Movies`) and Category filters.
+- **Rich series metadata**: Populates release year, maturity rating, content advisories, studio/licensor info, simulcast flags, genres, fractional episode numbers and upload timestamps.
+- **Profile switching & PIN support**: Switch between family/personal Crunchyroll profiles, including 4-digit PIN-protected profiles.
+- **Flexible sign-in**: Built-in WebView login (`etp_rt` session capture with Cloudflare/2FA support), email/password OAuth, custom `refresh_token` or guest browsing.
+- **Multi-language subtitles**: Passes stream subtitle tracks (VTT/ASS) for Animiru's in-player track selection and subtitle styling.
+- **Tracker integration**: Automatic progress syncing via Animiru with AniList, MyAnimeList, Kitsu and others.
 
 ---
 
 ## Roadmap
 
-- [ ] **Watchlist sync**: Browse and manage your Crunchyroll queue directly from your library.
-- [ ] **Continue Watching shelf**: A dedicated row to quickly resume in-progress shows.
-- [ ] **Dub & season filters**: Filter catalog searches by audio language (e.g. Hindi dubs) or release season.
-- [ ] **Skip intro/outro**: One-tap buttons to skip openings and endings.
-- [ ] ...plus many more features to come.
+- [x] **Watchlist browse filter**: Access your Crunchyroll queue from **Browse → Filter → Watchlist**.
+- [x] **Skip intro / ending / recap**: Official skip-event chapter markers and one-tap skip buttons.
+- [ ] **Seekbar thumbnail previews (`bifs`)**: Parse `.bif` archives from `playback/v4` for live frame previews while scrubbing.
+- [ ] **Related / similar anime**: Populate `getRelatedAnimeList` using Crunchyroll's `similar_to` discovery endpoint.
+- [ ] **Continue Watching & Recommendations feeds**: Dedicated browse filters for in-progress and recommended series.
+- [ ] **Two-way Watchlist management**: Add or remove series from your Crunchyroll watchlist directly inside Animiru.
+- [ ] **Audio language & season filters**: Filter catalog queries by dub language or release season.
 
 ---
 
@@ -104,9 +109,9 @@ Contributions, bug reports, and pull requests are welcome.
 2. **Submitting Pull Requests:**
    - Fork the repository and create your feature branch.
    - Maintain code consistency with existing Kotlin architecture.
-   - Verify that the release build compiles with zero errors before submitting:
+   - Verify unit tests and the release build compile with zero errors before submitting:
      ```bash
-     ./gradlew assembleRelease
+     ./gradlew testDebugUnitTest assembleRelease
      ```
 
 ---
@@ -123,5 +128,9 @@ Contributions, bug reports, and pull requests are welcome.
 ## License
 
 This project is licensed under the [Apache License 2.0](LICENSE).
+
+---
+
+<p align="center">Made with ❤️  in India</p>
 
 
