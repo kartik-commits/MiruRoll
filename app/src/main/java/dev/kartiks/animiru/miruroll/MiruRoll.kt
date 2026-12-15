@@ -62,7 +62,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
     override fun getHomeUrl(): String = "https://www.crunchyroll.com"
 
     override val supportsLatest = true
-    override val supportsRelatedAnime = false
+    override val supportsRelatedAnime = true
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -471,7 +471,30 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         return SAnimeEpisodeUpdate(updated, childEpisodes)
     }
 
-    override suspend fun getRelatedAnimeList(anime: SAnime): List<AnimeRelation> = emptyList()
+    override suspend fun getRelatedAnimeList(anime: SAnime): List<AnimeRelation> {
+        val guid = anime.url
+            .substringAfterLast('/')
+            .substringBefore('?')
+            .trim()
+        if (guid.isBlank()) return emptyList()
+        val accountId = auth.getAccountId() ?: return emptyList()
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                client.newCall(
+                    GET("$baseUrl/content/v2/discover/$accountId/similar_to/$guid?n=$PAGE_SIZE&locale=en-US"),
+                ).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val parsed = json.decodeFromString<BrowseResponse>(resp.body.string())
+                    val related = parsed.data
+                        .filter { it.id.isNotBlank() && it.id != guid && (it.type == "series" || it.type == "movie_listing") }
+                        .distinctBy { it.id }
+                        .map { it.toSAnime() }
+                    if (related.isEmpty()) emptyList() else listOf(AnimeRelation("More Like This", related))
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
 
     // ============================ Playback & Widevine DRM =============================
 
