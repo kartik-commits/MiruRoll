@@ -148,7 +148,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         url = if (isMovie) "/movie_listing/$id" else "/series/$id"
         fetch_type = if (isMovie) FetchType.Episodes else FetchType.Seasons
         applyBrowseItemDetails(this, this@toSAnime)
-        initialized = true
+        initialized = !author.isNullOrBlank()
     }
 
     override fun popularAnimeParse(response: Response): AnimesPage {
