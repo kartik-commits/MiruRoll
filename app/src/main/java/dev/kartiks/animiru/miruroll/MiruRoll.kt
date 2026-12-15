@@ -37,6 +37,8 @@ import okhttp3.Response
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -282,49 +284,57 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         seasons: List<SAnime>,
         fetchDetails: Boolean,
         fetchSeasons: Boolean,
-    ): SAnimeSeasonUpdate {
-        val updatedParent = anime.apply {
-            if (fetchDetails && url.startsWith("/series/")) {
-                val seriesId = url.removePrefix("/series/")
+    ): SAnimeSeasonUpdate = coroutineScope {
+        val seriesId = if (anime.url.startsWith("/series/")) anime.url.removePrefix("/series/") else null
+        val detailsDeferred = if (fetchDetails && seriesId != null) {
+            async(Dispatchers.IO) {
                 runCatching {
                     client.newCall(GET("$baseUrl/content/v2/cms/series/$seriesId?locale=en-US")).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use
-                        val details = json.decodeFromString<BrowseResponse>(resp.body.string())
-                        details.data.firstOrNull()?.let { info ->
-                            applyBrowseItemDetails(this, info)
-                            initialized = true
-                        }
+                        if (!resp.isSuccessful) return@use null
+                        json.decodeFromString<BrowseResponse>(resp.body.string()).data.firstOrNull()
                     }
-                }
+                }.getOrNull()
             }
+        } else {
+            null
         }
 
-        val childSeasons = if (fetchSeasons && anime.url.startsWith("/series/")) {
-            val seriesId = anime.url.removePrefix("/series/")
-            val body = client.newCall(GET("$baseUrl/content/v2/cms/series/$seriesId/seasons?locale=en-US"))
-                .execute()
-                .use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Failed to fetch seasons (HTTP ${resp.code})")
+        val seasonsDeferred = if (fetchSeasons && seriesId != null) {
+            async(Dispatchers.IO) {
+                val body = client.newCall(GET("$baseUrl/content/v2/cms/series/$seriesId/seasons?locale=en-US"))
+                    .execute()
+                    .use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Failed to fetch seasons (HTTP ${resp.code})")
+                        }
+                        resp.body.string()
                     }
-                    resp.body.string()
-                }
-            val parsedSeasons = json.decodeFromString<SeasonsResponse>(body)
-            parsedSeasons.data.sortedBy { it.sequenceNumber }.map { season ->
-                SAnime.create().apply {
-                    url = "/season/${season.id}"
-                    title = season.title.ifBlank { "Season ${season.seasonNumber.toInt()}" }
-                    description = season.description
-                    fetch_type = FetchType.Episodes
-                    season_number = season.seasonNumber
-                    initialized = true
+                val parsedSeasons = json.decodeFromString<SeasonsResponse>(body)
+                parsedSeasons.data.sortedBy { it.sequenceNumber }.map { season ->
+                    SAnime.create().apply {
+                        url = "/season/${season.id}"
+                        title = season.title.ifBlank { "Season ${season.seasonNumber.toInt()}" }
+                        description = season.description
+                        fetch_type = FetchType.Episodes
+                        season_number = season.seasonNumber
+                        initialized = true
+                    }
                 }
             }
         } else {
-            seasons
+            null
         }
 
-        return SAnimeSeasonUpdate(updatedParent, childSeasons)
+        val detailInfo = detailsDeferred?.await()
+        val updatedParent = anime.apply {
+            if (detailInfo != null) {
+                applyBrowseItemDetails(this, detailInfo)
+                initialized = true
+            }
+        }
+        val childSeasons = seasonsDeferred?.await() ?: seasons
+
+        SAnimeSeasonUpdate(updatedParent, childSeasons)
     }
 
     private fun fetchPlayheadsForCandidates(allCandidateIds: List<String>): Map<String, CrPlayhead> {
@@ -376,99 +386,109 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         episodes: List<SEpisode>,
         fetchDetails: Boolean,
         fetchEpisodes: Boolean,
-    ): SAnimeEpisodeUpdate {
-        val updated = anime.apply {
-            if (fetchDetails && url.startsWith("/movie_listing/")) {
-                val listingId = url.removePrefix("/movie_listing/")
+    ): SAnimeEpisodeUpdate = coroutineScope {
+        val listingId = if (anime.url.startsWith("/movie_listing/")) anime.url.removePrefix("/movie_listing/") else null
+        val detailsDeferred = if (fetchDetails && listingId != null) {
+            async(Dispatchers.IO) {
                 runCatching {
                     client.newCall(GET("$baseUrl/content/v2/cms/movie_listings/$listingId?locale=en-US"))
                         .execute()
                         .use { resp ->
-                            if (!resp.isSuccessful) return@use
-                            val details = json.decodeFromString<BrowseResponse>(resp.body.string())
-                            details.data.firstOrNull()?.let { info ->
-                                applyBrowseItemDetails(this, info)
-                                status = SAnime.COMPLETED
-                                initialized = true
-                            }
+                            if (!resp.isSuccessful) return@use null
+                            json.decodeFromString<BrowseResponse>(resp.body.string()).data.firstOrNull()
                         }
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+
+        val episodesDeferred = if (fetchEpisodes && anime.url.startsWith("/season/")) {
+            async(Dispatchers.IO) {
+                val seasonId = anime.url.removePrefix("/season/")
+                val body = client.newCall(GET("$baseUrl/content/v2/cms/seasons/$seasonId/episodes?locale=en-US"))
+                    .execute()
+                    .use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Failed to fetch episodes (HTTP ${resp.code})")
+                        }
+                        resp.body.string()
+                    }
+                val parsedEpisodes = json.decodeFromString<EpisodesResponse>(body)
+
+                val allCandidateIds = parsedEpisodes.data.flatMap { ep ->
+                    listOf(ep.id) + (ep.versions?.map { it.guid } ?: emptyList())
+                }.distinct()
+                val playheads = fetchPlayheadsForCandidates(allCandidateIds)
+
+                parsedEpisodes.data.sortedBy { it.sequenceNumber }.map { ep ->
+                    val versions = ep.versions ?: emptyList()
+                    buildPlayableEpisode(
+                        id = ep.id,
+                        audioLocale = ep.audioLocale,
+                        streamsLink = ep.streams_link,
+                        versions = versions,
+                        episodeNumber = ep.episodeNumber,
+                        episodeName = formatEpisodeTitle(ep.episodeNumber, ep.episode, ep.title),
+                        uploadDate = ep.uploadDate,
+                        playheads = playheads,
+                    )
                 }
-            } else if (fetchDetails) {
+            }
+        } else if (fetchEpisodes && listingId != null) {
+            async(Dispatchers.IO) {
+                val body = client.newCall(GET("$baseUrl/content/v2/cms/movie_listings/$listingId/movies?locale=en-US"))
+                    .execute()
+                    .use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Failed to fetch movies (HTTP ${resp.code})")
+                        }
+                        resp.body.string()
+                    }
+                val parsedMovies = json.decodeFromString<MoviesResponse>(body)
+
+                val allCandidateIds = parsedMovies.data.flatMap { movie ->
+                    listOf(movie.id) + (movie.versions?.map { it.guid } ?: emptyList())
+                }.distinct()
+                val playheads = fetchPlayheadsForCandidates(allCandidateIds)
+
+                parsedMovies.data.mapIndexed { index, movie ->
+                    val versions = movie.versions ?: emptyList()
+                    val movieNumber = (index + 1).toFloat()
+                    val displayName = if (parsedMovies.data.size > 1) {
+                        "Movie ${index + 1} - ${movie.title}"
+                    } else {
+                        movie.title.ifBlank { "Movie" }
+                    }
+                    buildPlayableEpisode(
+                        id = movie.id,
+                        audioLocale = movie.audioLocale,
+                        streamsLink = movie.streams_link,
+                        versions = versions,
+                        episodeNumber = movieNumber,
+                        episodeName = displayName,
+                        uploadDate = movie.availableDate,
+                        playheads = playheads,
+                    )
+                }
+            }
+        } else {
+            null
+        }
+
+        val detailInfo = detailsDeferred?.await()
+        val updated = anime.apply {
+            if (detailInfo != null) {
+                applyBrowseItemDetails(this, detailInfo)
+                status = SAnime.COMPLETED
+                initialized = true
+            } else if (fetchDetails && listingId == null) {
                 initialized = true
             }
         }
+        val childEpisodes = episodesDeferred?.await() ?: episodes
 
-        val childEpisodes = if (fetchEpisodes && anime.url.startsWith("/season/")) {
-            val seasonId = anime.url.removePrefix("/season/")
-            val body = client.newCall(GET("$baseUrl/content/v2/cms/seasons/$seasonId/episodes?locale=en-US"))
-                .execute()
-                .use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Failed to fetch episodes (HTTP ${resp.code})")
-                    }
-                    resp.body.string()
-                }
-            val parsedEpisodes = json.decodeFromString<EpisodesResponse>(body)
-
-            val allCandidateIds = parsedEpisodes.data.flatMap { ep ->
-                listOf(ep.id) + (ep.versions?.map { it.guid } ?: emptyList())
-            }.distinct()
-            val playheads = fetchPlayheadsForCandidates(allCandidateIds)
-
-            parsedEpisodes.data.sortedBy { it.sequenceNumber }.map { ep ->
-                val versions = ep.versions ?: emptyList()
-                buildPlayableEpisode(
-                    id = ep.id,
-                    audioLocale = ep.audioLocale,
-                    streamsLink = ep.streams_link,
-                    versions = versions,
-                    episodeNumber = ep.episodeNumber,
-                    episodeName = formatEpisodeTitle(ep.episodeNumber, ep.episode, ep.title),
-                    uploadDate = ep.uploadDate,
-                    playheads = playheads,
-                )
-            }
-        } else if (fetchEpisodes && anime.url.startsWith("/movie_listing/")) {
-            val listingId = anime.url.removePrefix("/movie_listing/")
-            val body = client.newCall(GET("$baseUrl/content/v2/cms/movie_listings/$listingId/movies?locale=en-US"))
-                .execute()
-                .use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Failed to fetch movies (HTTP ${resp.code})")
-                    }
-                    resp.body.string()
-                }
-            val parsedMovies = json.decodeFromString<MoviesResponse>(body)
-
-            val allCandidateIds = parsedMovies.data.flatMap { movie ->
-                listOf(movie.id) + (movie.versions?.map { it.guid } ?: emptyList())
-            }.distinct()
-            val playheads = fetchPlayheadsForCandidates(allCandidateIds)
-
-            parsedMovies.data.mapIndexed { index, movie ->
-                val versions = movie.versions ?: emptyList()
-                val movieNumber = (index + 1).toFloat()
-                val displayName = if (parsedMovies.data.size > 1) {
-                    "Movie ${index + 1} - ${movie.title}"
-                } else {
-                    movie.title.ifBlank { "Movie" }
-                }
-                buildPlayableEpisode(
-                    id = movie.id,
-                    audioLocale = movie.audioLocale,
-                    streamsLink = movie.streams_link,
-                    versions = versions,
-                    episodeNumber = movieNumber,
-                    episodeName = displayName,
-                    uploadDate = movie.availableDate,
-                    playheads = playheads,
-                )
-            }
-        } else {
-            episodes
-        }
-
-        return SAnimeEpisodeUpdate(updated, childEpisodes)
+        SAnimeEpisodeUpdate(updated, childEpisodes)
     }
 
     override suspend fun getRelatedAnimeList(anime: SAnime): List<AnimeRelation> {
