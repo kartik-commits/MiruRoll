@@ -629,13 +629,15 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         } else null
 
         val heights = parsedHeights?.takeIf { it.isNotEmpty() } ?: DEFAULT_QUALITIES
+        val preferredQuality = preferences.getString(PREF_DEFAULT_QUALITY, "auto")
+        val matchedHeight = resolvePreferredResolution(heights, preferredQuality)
 
         val videoList = mutableListOf(
             Video(
                 videoUrl = episode.url,
                 videoTitle = "Auto (Adaptive)",
                 resolution = null,
-                preferred = true,
+                preferred = matchedHeight == null,
                 initialized = false,
             ),
         )
@@ -646,7 +648,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
                     videoUrl = episode.url,
                     videoTitle = "${h}p",
                     resolution = h,
-                    preferred = false,
+                    preferred = h == matchedHeight,
                     initialized = false,
                 ),
             )
@@ -1166,6 +1168,22 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             setDefaultValue(true)
         }.also(screen::addPreference)
 
+        ListPreference(context).apply {
+            key = PREF_DEFAULT_QUALITY
+            title = "Default Video Quality"
+            entries = QUALITY_LABELS
+            entryValues = QUALITY_VALUES
+            setDefaultValue("auto")
+            val currentVal = preferences.getString(PREF_DEFAULT_QUALITY, "auto") ?: "auto"
+            value = currentVal
+            summary = formatQualityLabel(currentVal)
+            setOnPreferenceChangeListener { _, newValue ->
+                val selected = (newValue as? String) ?: "auto"
+                summary = formatQualityLabel(selected)
+                true
+            }
+        }.also(screen::addPreference)
+
         if (auth.isUserLoggedIn()) {
             val cachedProfiles = auth.getCachedProfiles()
             val activeId = auth.getActiveProfileId()
@@ -1328,7 +1346,23 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         private const val TAG = "MiruRoll"
         private const val PAGE_SIZE = 24
         private const val PLAYBACK_CACHE_TTL_MS = 5 * 60_000L
+        private const val PREF_DEFAULT_QUALITY = "cr_pref_default_quality"
         private val DEFAULT_QUALITIES = listOf(1080, 720, 480, 360, 240)
+        private val QUALITY_LABELS = arrayOf("Auto (Adaptive)", "1080p", "720p", "480p", "360p", "240p")
+        private val QUALITY_VALUES = arrayOf("auto", "1080", "720", "480", "360", "240")
+
+        private fun formatQualityLabel(value: String): String {
+            val idx = QUALITY_VALUES.indexOf(value)
+            return if (idx >= 0) QUALITY_LABELS[idx] else "Auto (Adaptive)"
+        }
+
+        internal fun resolvePreferredResolution(heights: List<Int>, preferred: String?): Int? {
+            val target = preferred?.toIntOrNull() ?: return null
+            if (heights.isEmpty()) return null
+            return heights.firstOrNull { it == target }
+                ?: heights.firstOrNull { it <= target }
+                ?: heights.firstOrNull()
+        }
         private val MPD_HEIGHT_REGEX = Regex("""\bheight=["'](\d+)["']""")
         private val HLS_RESOLUTION_REGEX = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE)
 
