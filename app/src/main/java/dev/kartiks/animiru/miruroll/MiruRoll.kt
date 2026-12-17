@@ -63,6 +63,30 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
 
     override fun getHomeUrl(): String = "https://www.crunchyroll.com"
 
+    override fun getAnimeUrl(anime: SAnime): String {
+        val url = anime.url.trim()
+        val id = url.substringAfterLast('/').substringBefore('?').trim()
+        return when {
+            id.isBlank() -> getHomeUrl()
+            url.startsWith("/series/") || url.startsWith("/movie_listing/") ->
+                "https://www.crunchyroll.com/series/$id"
+            url.startsWith("https://") -> url
+            else -> getHomeUrl()
+        }
+    }
+
+    override fun getEpisodeUrl(episode: SEpisode): String {
+        val episodeId = runCatching { json.decodeFromString<MiruEpisodeData>(episode.url) }
+            .getOrNull()
+            ?.episodeId
+            ?.takeIf { it.isNotBlank() }
+        return if (episodeId != null) {
+            "https://www.crunchyroll.com/watch/$episodeId"
+        } else {
+            getHomeUrl()
+        }
+    }
+
     override val supportsLatest = true
     override val supportsRelatedAnime = true
 
