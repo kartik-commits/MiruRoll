@@ -19,9 +19,13 @@ object MiruRollFilters {
     class MediaFilter : SelectFilter("Media Type", MEDIA_OPTIONS)
     class CategoryFilter : SelectFilter("Category", CATEGORY_OPTIONS)
     class WatchlistFilter : AnimeFilter.CheckBox("Watchlist")
+    class ContinueWatchingFilter : AnimeFilter.CheckBox("Continue Watching")
+    class RecommendationsFilter : AnimeFilter.CheckBox("Recommendations")
 
     val FILTER_LIST get() = AnimeFilterList(
         WatchlistFilter(),
+        ContinueWatchingFilter(),
+        RecommendationsFilter(),
         SortFilter(),
         MediaFilter(),
         CategoryFilter(),
@@ -59,6 +63,8 @@ object MiruRollFilters {
         val media: String = "",
         val category: String = "",
         val watchlistOnly: Boolean = false,
+        val continueWatchingOnly: Boolean = false,
+        val recommendationsOnly: Boolean = false,
     )
 
     fun getFilterParams(filters: AnimeFilterList): FilterParams {
@@ -66,6 +72,8 @@ object MiruRollFilters {
         var media = ""
         var category = ""
         var watchlistOnly = false
+        var continueWatchingOnly = false
+        var recommendationsOnly = false
 
         filters.forEach { filter ->
             when (filter) {
@@ -73,10 +81,19 @@ object MiruRollFilters {
                 is MediaFilter -> media = filter.selectedValue
                 is CategoryFilter -> category = filter.selectedValue
                 is WatchlistFilter -> watchlistOnly = filter.state
+                is ContinueWatchingFilter -> continueWatchingOnly = filter.state
+                is RecommendationsFilter -> recommendationsOnly = filter.state
                 else -> {}
             }
         }
 
-        return FilterParams(sort, media, category, watchlistOnly)
+        return FilterParams(
+            sort = sort,
+            media = media,
+            category = category,
+            watchlistOnly = watchlistOnly,
+            continueWatchingOnly = continueWatchingOnly,
+            recommendationsOnly = recommendationsOnly,
+        )
     }
 }

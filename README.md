@@ -40,7 +40,7 @@ By providing a legal, authenticated client for open-source media aggregators, Mi
 - [x] **Skip intro / ending / recap**: Official skip-event chapter markers and one-tap skip buttons.
 - [ ] **Seekbar thumbnail previews (`bifs`)**: Parse `.bif` archives from `playback/v4` for live frame previews while scrubbing.
 - [x] **Related / similar anime**: Populate `getRelatedAnimeList` using Crunchyroll's `similar_to` discovery endpoint.
-- [ ] **Continue Watching & Recommendations feeds**: Dedicated browse filters for in-progress and recommended series.
+- [x] **Continue Watching & Recommendations feeds**: Dedicated browse filters for in-progress and recommended series.
 - [ ] **Two-way Watchlist management**: Add or remove series from your Crunchyroll watchlist directly inside Animiru.
 - [ ] **Audio language & season filters**: Filter catalog queries by dub language or release season.
 

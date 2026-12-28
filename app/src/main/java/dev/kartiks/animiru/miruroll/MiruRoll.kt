@@ -177,12 +177,15 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         initialized = !author.isNullOrBlank()
     }
 
-    override fun popularAnimeParse(response: Response): AnimesPage {
-        val body = response.body.string()
+    private fun parseBrowsePage(body: String, start: Int): AnimesPage {
         val parsed = json.decodeFromString<BrowseResponse>(body)
         val animeList = parsed.data.map { it.toSAnime() }
-        val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
         return AnimesPage(animeList, start + PAGE_SIZE < parsed.total)
+    }
+
+    override fun popularAnimeParse(response: Response): AnimesPage {
+        val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
+        return parseBrowsePage(response.body.string(), start)
     }
 
     // =============================== Latest Updates ===============================
@@ -196,6 +199,10 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
 
     // =============================== Search ===============================
 
+    private fun requireAccountId(feature: String): String =
+        auth.getAccountId()
+            ?: throw IllegalStateException("Sign in to Crunchyroll in MiruRoll settings to $feature")
+
     override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request {
         val start = (page - 1) * PAGE_SIZE
         return if (query.isNotBlank()) {
@@ -203,12 +210,22 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             GET("$baseUrl/content/v2/discover/search?q=$encodedQuery&start=$start&n=$PAGE_SIZE&locale=en-US")
         } else {
             val params = MiruRollFilters.getFilterParams(filters)
-            if (params.watchlistOnly) {
-                val accountId = auth.getAccountId()
-                    ?: throw IllegalStateException("Sign in to Crunchyroll in MiruRoll settings to view your Watchlist")
-                GET("$baseUrl/content/v2/discover/$accountId/watchlist?start=$start&n=$PAGE_SIZE&locale=en-US")
-            } else {
-                GET("$baseUrl/content/v2/discover/browse?start=$start&n=$PAGE_SIZE&sort_by=${params.sort}${params.media}${params.category}&locale=en-US")
+            when {
+                params.watchlistOnly -> {
+                    val accountId = requireAccountId("view your Watchlist")
+                    GET("$baseUrl/content/v2/discover/$accountId/watchlist?start=$start&n=$PAGE_SIZE&locale=en-US")
+                }
+                params.continueWatchingOnly -> {
+                    val accountId = requireAccountId("view Continue Watching")
+                    GET("$baseUrl/content/v2/discover/$accountId/history?n=$PAGE_SIZE&locale=en-US")
+                }
+                params.recommendationsOnly -> {
+                    val accountId = requireAccountId("view Recommendations")
+                    GET("$baseUrl/content/v2/discover/$accountId/recommendations?locale=en-US")
+                }
+                else -> {
+                    GET("$baseUrl/content/v2/discover/browse?start=$start&n=$PAGE_SIZE&sort_by=${params.sort}${params.media}${params.category}&locale=en-US")
+                }
             }
         }
     }
@@ -217,7 +234,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         val body = response.body.string()
         val path = response.request.url.encodedPath
         return when {
-            path.endsWith("/watchlist") -> {
+            path.endsWith("/watchlist") || path.endsWith("/history") -> {
                 val parsed = json.decodeFromString<WatchlistResponse>(body)
                 val episodeSeriesIds = parsed.data
                     .mapNotNull { it.panel }
@@ -230,7 +247,16 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
                     panel.toWatchlistSAnime(seriesPosters)
                 }.distinctBy { it.url }
                 val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
-                AnimesPage(animeList, start + PAGE_SIZE < parsed.total)
+                val hasNextPage = path.endsWith("/watchlist") && start + PAGE_SIZE < parsed.total
+                AnimesPage(animeList, hasNextPage)
+            }
+            path.endsWith("/recommendations") -> {
+                val parsed = json.decodeFromString<BrowseResponse>(body)
+                val animeList = parsed.data
+                    .filter { it.id.isNotBlank() && (it.type == "series" || it.type == "movie_listing") }
+                    .distinctBy { it.id }
+                    .map { it.toSAnime() }
+                AnimesPage(animeList, false)
             }
             path.contains("search") -> {
                 val parsed = json.decodeFromString<SearchResponse>(body)
@@ -250,7 +276,10 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
                 val maxSectionCount = maxOf(seriesSection?.count ?: 0, movieSection?.count ?: 0)
                 AnimesPage(animeList, start + PAGE_SIZE < maxSectionCount)
             }
-            else -> popularAnimeParse(response)
+            else -> {
+                val start = response.request.url.queryParameter("start")?.toIntOrNull() ?: 0
+                parseBrowsePage(body, start)
+            }
         }
     }
 
