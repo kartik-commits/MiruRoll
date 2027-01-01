@@ -32,7 +32,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.Headers
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -351,6 +353,13 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         } else {
             null
         }
+        val ratingDeferred = if (fetchDetails && seriesId != null && auth.isUserLoggedIn()) {
+            async(Dispatchers.IO) {
+                runCatching { fetchContentRatingModel("series", seriesId) }.getOrNull()
+            }
+        } else {
+            null
+        }
 
         val seasonsDeferred = if (fetchSeasons && seriesId != null) {
             async(Dispatchers.IO) {
@@ -379,10 +388,14 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         }
 
         val detailInfo = detailsDeferred?.await()
+        val ratingInfo = ratingDeferred?.await()
         val updatedParent = anime.apply {
             if (detailInfo != null) {
                 applyBrowseItemDetails(this, detailInfo)
                 initialized = true
+            }
+            if (ratingInfo != null) {
+                applyContentRatingToMemo(this, ratingInfo)
             }
         }
         val childSeasons = seasonsDeferred?.await() ?: seasons
@@ -405,6 +418,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         episodeName: String,
         uploadDate: String?,
         playheads: Map<String, CrPlayhead>,
+        contentType: String = "episode",
     ): SEpisode {
         val origVersion = versions.firstOrNull { it.original } ?: versions.firstOrNull()
         val epData = MiruEpisodeData(
@@ -414,6 +428,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
             mediaGuid = origVersion?.mediaGuid,
             streamsLink = streamsLink,
             availableVersions = versions,
+            contentType = contentType,
         )
         val epCandidates = (listOf(id) + versions.map { it.guid }).distinct()
         val matchingPlayheads = epCandidates.mapNotNull { playheads[it] }
@@ -451,6 +466,13 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
                             json.decodeFromString<BrowseResponse>(resp.body.string()).data.firstOrNull()
                         }
                 }.getOrNull()
+            }
+        } else {
+            null
+        }
+        val ratingDeferred = if (fetchDetails && listingId != null && auth.isUserLoggedIn()) {
+            async(Dispatchers.IO) {
+                runCatching { fetchContentRatingModel("movie_listing", listingId) }.getOrNull()
             }
         } else {
             null
@@ -522,6 +544,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
                         episodeName = displayName,
                         uploadDate = movie.availableDate,
                         playheads = playheads,
+                        contentType = "movie",
                     )
                 }
             }
@@ -530,6 +553,7 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
         }
 
         val detailInfo = detailsDeferred?.await()
+        val ratingInfo = ratingDeferred?.await()
         val updated = anime.apply {
             if (detailInfo != null) {
                 applyBrowseItemDetails(this, detailInfo)
@@ -537,6 +561,9 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
                 initialized = true
             } else if (fetchDetails && listingId == null) {
                 initialized = true
+            }
+            if (ratingInfo != null) {
+                applyContentRatingToMemo(this, ratingInfo)
             }
         }
         val childEpisodes = episodesDeferred?.await() ?: episodes
@@ -1034,6 +1061,149 @@ class MiruRoll : ConfigurableAnimeSource, AnimeHttpSource() {
 
     fun isEpisodeFullyWatched(episodeUrl: String): Boolean =
         fetchBestPlayhead(episodeUrl)?.fullyWatched == true
+
+    // ============================ Content & Episode Ratings =============================
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private fun parseContentTarget(contentUrl: String): Pair<String, String>? {
+        val clean = contentUrl.substringBefore('?').trim()
+        return when {
+            clean.startsWith("/series/") -> "series" to clean.removePrefix("/series/")
+            clean.startsWith("/movie_listing/") -> "movie_listing" to clean.removePrefix("/movie_listing/")
+            else -> null
+        }?.takeIf { it.second.isNotBlank() }
+    }
+
+    private fun parseEpisodeTarget(episodeUrl: String): Pair<String, String>? {
+        val epData = runCatching {
+            json.decodeFromString<MiruEpisodeData>(episodeUrl)
+        }.getOrNull() ?: return null
+        val contentId = resolvePlayheadSyncId(
+            epData = epData,
+            activeContentId = playbackSessionManager.currentSessionSnapshot()?.contentId,
+        ).takeIf { it.isNotBlank() } ?: return null
+        val contentType = epData.contentType.takeIf { it == "movie" || it == "episode" } ?: "episode"
+        return contentType to contentId
+    }
+
+    /** Reflected hook used by Animiru SourceRatingsSync. */
+    fun canRateContent(contentUrl: String): Boolean =
+        auth.isUserLoggedIn() && parseContentTarget(contentUrl) != null
+
+    private fun parseStarValue(rating: String?): Int = when (rating) {
+        "1s" -> 1
+        "2s" -> 2
+        "3s" -> 3
+        "4s" -> 4
+        "5s" -> 5
+        else -> 0
+    }
+
+    private fun CrContentRatingResponse.toMiruRating(): MiruContentRating =
+        MiruContentRating(
+            average = average,
+            total = total.coerceAtLeast(0L),
+            userRating = parseStarValue(rating),
+        )
+
+    private fun applyContentRatingToMemo(target: SAnime, rating: MiruContentRating) {
+        target.memo = buildJsonObject {
+            target.memo.forEach { (k, v) -> put(k, v) }
+            put("rating_average", JsonPrimitive(rating.average))
+            put("rating_total", JsonPrimitive(rating.total))
+            put("user_rating", JsonPrimitive(rating.userRating))
+        }
+    }
+
+    private fun fetchContentRatingModel(contentType: String, contentId: String): MiruContentRating? {
+        val accountId = auth.getAccountId() ?: return null
+        val url = "$baseUrl/content-reviews/v3/user/$accountId/rating/$contentType/$contentId"
+        return client.newCall(GET(url)).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            json.decodeFromString<CrContentRatingResponse>(resp.body.string()).toMiruRating()
+        }
+    }
+
+    /** Reflected hook used by Animiru SourceRatingsSync. */
+    fun fetchContentRating(contentUrl: String): String? {
+        if (!auth.isUserLoggedIn()) return null
+        val (contentType, contentId) = parseContentTarget(contentUrl) ?: return null
+        val model = runCatching { fetchContentRatingModel(contentType, contentId) }.getOrNull() ?: return null
+        return json.encodeToString(model)
+    }
+
+    /** Reflected hook used by Animiru SourceRatingsSync. */
+    fun setContentRating(contentUrl: String, stars: Int): String? {
+        if (!auth.isUserLoggedIn()) return null
+        if (stars !in 1..5) return null
+        val accountId = auth.getAccountId() ?: return null
+        val (contentType, contentId) = parseContentTarget(contentUrl) ?: return null
+        val body = """{"rating":"${stars}s"}""".toRequestBody(jsonMediaType)
+        val req = Request.Builder()
+            .url("$baseUrl/content-reviews/v3/user/$accountId/rating/$contentType/$contentId")
+            .put(body)
+            .build()
+        return runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val updated = json.decodeFromString<CrContentRatingResponse>(resp.body.string()).toMiruRating()
+                json.encodeToString(updated)
+            }
+        }.getOrNull()
+    }
+
+    /** Reflected hook used by Animiru SourceRatingsSync. */
+    fun fetchEpisodeRating(episodeUrl: String): String? {
+        if (!auth.isUserLoggedIn()) return null
+        val accountId = auth.getAccountId() ?: return null
+        val (_, episodeId) = parseEpisodeTarget(episodeUrl) ?: return null
+        val url = "$baseUrl/content-reviews/v3/user/$accountId/rating/episode/$episodeId"
+        return runCatching {
+            client.newCall(GET(url)).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val parsed = json.decodeFromString<CrEpisodeRatingResponse>(resp.body.string())
+                val userRating = when (parsed.rating?.lowercase()) {
+                    "up" -> "up"
+                    "down" -> "down"
+                    else -> "none"
+                }
+                json.encodeToString(
+                    MiruEpisodeRating(
+                        up = parsed.up.rawCount(),
+                        down = parsed.down.rawCount(),
+                        total = parsed.total.coerceAtLeast(0L),
+                        userRating = userRating,
+                    ),
+                )
+            }
+        }.getOrNull()
+    }
+
+    /** Reflected hook used by Animiru SourceRatingsSync. */
+    fun setEpisodeRating(episodeUrl: String, rating: String): Boolean {
+        if (!auth.isUserLoggedIn()) return false
+        val accountId = auth.getAccountId() ?: return false
+        val (contentType, episodeId) = parseEpisodeTarget(episodeUrl) ?: return false
+        val normalized = rating.lowercase()
+        val url = "$baseUrl/content-reviews/v3/user/$accountId/rating/$contentType/$episodeId"
+        val req = when (normalized) {
+            "up", "down" -> Request.Builder()
+                .url(url)
+                .put("""{"rating":"$normalized"}""".toRequestBody(jsonMediaType))
+                .build()
+            "none", "" -> Request.Builder()
+                .url(url)
+                .delete()
+                .build()
+            else -> return false
+        }
+        return runCatching {
+            client.newCall(req).execute().use { resp ->
+                resp.isSuccessful || (normalized == "none" && resp.code == 404)
+            }
+        }.getOrDefault(false)
+    }
 
     fun savePlayhead(episodeUrl: String, positionSeconds: Long, totalSeconds: Long, onComplete: Boolean) {
         playbackSessionManager.noteProgress(positionSeconds, onComplete)

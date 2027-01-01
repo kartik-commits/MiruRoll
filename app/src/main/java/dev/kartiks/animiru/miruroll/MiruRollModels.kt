@@ -345,6 +345,7 @@ data class MiruEpisodeData(
     val mediaGuid: String? = null,
     val streamsLink: String? = null,
     val availableVersions: List<EpisodeVersion> = emptyList(),
+    val contentType: String = "episode",
 )
 
 @Serializable
@@ -431,5 +432,48 @@ data class SkipEventItem(
     val start: Double = 0.0,
     val end: Double = 0.0,
     val type: String = "",
+)
+
+@Serializable
+data class CrContentRatingResponse(
+    val average: Float = 0f,
+    val total: Long = 0L,
+    val rating: String? = null,
+)
+
+@Serializable
+data class CrEpisodeRatingStats(
+    val displayed: Double = 0.0,
+    val unit: String? = null,
+) {
+    fun rawCount(): Long = when (unit) {
+        "K" -> (displayed * 1_000.0).toLong()
+        "M" -> (displayed * 1_000_000.0).toLong()
+        "B" -> (displayed * 1_000_000_000.0).toLong()
+        else -> displayed.toLong()
+    }.coerceAtLeast(0L)
+}
+
+@Serializable
+data class CrEpisodeRatingResponse(
+    val up: CrEpisodeRatingStats = CrEpisodeRatingStats(),
+    val down: CrEpisodeRatingStats = CrEpisodeRatingStats(),
+    val total: Long = 0L,
+    val rating: String? = null,
+)
+
+@Serializable
+data class MiruContentRating(
+    val average: Float,
+    val total: Long,
+    val userRating: Int,
+)
+
+@Serializable
+data class MiruEpisodeRating(
+    val up: Long,
+    val down: Long,
+    val total: Long,
+    val userRating: String,
 )
 
