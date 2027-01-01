@@ -2,6 +2,19 @@
 
 All notable changes to MiruRoll will be documented in this file.
 
+## [v18.0.4] - 2027-01-01
+### Added
+- Add Continue Watching and Recommendations discover feeds
+- Add Crunchyroll series/movie star rating fetch and submission (`/content-reviews/v3`), storing `rating_average`, `rating_total`, and `user_rating` in `SAnime.memo`
+- Add reflected episode thumbs up/down hooks (`GET`, `PUT`, `DELETE`) following the active audio version GUID and movie content type
+- Add `canRateContent` guard for login and target checks
+
+### Fixed
+- Read browse response bodies once in `searchAnimeParse` to stop `IllegalStateException: closed`
+
+### Docs
+- Mark related anime as completed in `README.md`
+
 ## [v18.0.2] - 2026-11-30
 ### Fixed
 - Align `versionName` (`18.0.2`, `versionCode = 3`) with `extensionLib = 18` so legacy `index.min.json` extension repos clear the Update prompt after installing
